@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ваш узор</title>
+<style>
+:root{--bg:#f5f7fa;--ink:#1c2433;--mut:#667084;--blue:#2257d8;--line:#d9dfe8}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:20px 16px 32px;text-align:center}
+h1{font-size:22px;margin:4px 0 4px}
+p{margin:0 0 16px;color:var(--mut);font-size:15px;line-height:1.45}
+img{display:block;width:100%;height:auto;border:1px solid var(--line);background:#fff;-webkit-touch-callout:default}
+a.btn{display:block;margin:18px 0 10px;padding:14px 16px;background:var(--blue);color:#fff;text-decoration:none;font-size:18px}
+a.btn:active{opacity:.85}
+.note{font-size:14px;color:var(--mut)}
+.err{padding:28px 8px;font-size:17px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <h1 id="title">Ваш узор</h1>
+  <p id="sub">Создан на инсталляции: модель, которую вы обучали своими вводами.</p>
+  <img id="pic" alt="Узор" hidden>
+  <a class="btn" id="dl" hidden>Скачать PNG</a>
+  <div class="note" id="note" hidden>Если файл не сохранился, нажмите на картинку и удерживайте палец, затем выберите «Сохранить».</div>
+  <div class="err" id="err" hidden>Узор не найден. Отсканируйте код с экрана инсталляции ещё раз.</div>
+</div>
+
+<script>
+"use strict";
+const NC = 10, N_BYTES = 13;
+
+/* разбор адреса вида  viewer.html#p=<base64url, 13 байт>&n=<номер> */
+function parseHash(h){
+  const q = {}; (h || "").replace(/^#/, "").split("&").forEach(kv => { const i = kv.indexOf("="); if (i > 0) q[kv.slice(0, i)] = kv.slice(i + 1); });
+  return q;
+}
+function decodePattern(b64){
+  if (!b64 || !/^[A-Za-z0-9_-]+$/.test(b64)) return null;
+  let t = b64.replace(/-/g, "+").replace(/_/g, "/"); while (t.length % 4) t += "=";
+  let raw; try { raw = atob(t); } catch (e) { return null; }
+  if (raw.length !== N_BYTES) return null;
+  const P = new Uint8Array(NC * NC);
+  for (let i = 0; i < NC * NC; i++) P[i] = (raw.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+  return P;
+}
+/* тот же вид, что у поля инсталляции: 20×20 клеток, блок узора = 2×2 клетки */
+function render(P, size){
+  const c = document.createElement("canvas"); c.width = size; c.height = size;
+  const x = c.getContext("2d"), m = size * 0.05, pitch = (size - 2 * m) / 20, gap = pitch * 0.12, cs = pitch - gap;
+  x.fillStyle = "#f5f7fa"; x.fillRect(0, 0, size, size);
+  for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++){
+    const on = P[(i >> 1) * NC + (j >> 1)];
+    x.fillStyle = on ? "#ffffff" : "#2257d8";
+    x.fillRect(m + j * pitch + gap / 2, m + i * pitch + gap / 2, cs, cs);
+  }
+  return c;
+}
+function main(){
+  const q = parseHash(location.hash), P = decodePattern(q.p), no = parseInt(q.n, 10);
+  if (!P){ document.getElementById("err").hidden = false; document.getElementById("sub").hidden = true; return; }
+  if (no > 0) document.getElementById("title").textContent = "Ваш узор №" + no;
+  const url = render(P, 1600).toDataURL("image/png");
+  const img = document.getElementById("pic"); img.src = url; img.hidden = false;
+  const a = document.getElementById("dl"); a.href = url; a.download = "uzor" + (no > 0 ? "-" + no : "") + ".png"; a.hidden = false;
+  document.getElementById("note").hidden = false;
+}
+if (typeof document !== "undefined" && typeof location !== "undefined" && document.getElementById("app")) main();
+</script>
+</body>
+</html>
