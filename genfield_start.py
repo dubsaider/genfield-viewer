@@ -6,6 +6,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+try:
+    import genfield_publish            # необязательный модуль публикации журнала
+except ImportError:
+    genfield_publish = None
+
 ROOT = Path(__file__).resolve().parent
 PAGE = ROOT / "genfield_exhibition_log.html"
 JOURNAL = ROOT / "genfield-links.txt"
@@ -80,6 +85,43 @@ class InstallationHandler(BaseHTTPRequestHandler):
             super().log_request(code, size)
 
 
+def publish_loop(interval=None):
+    """Периодически досылать новые строки журнала в репозиторий."""
+    interval = interval or genfield_publish.INTERVAL
+    if not genfield_publish.get_token():
+        print(
+            "[journal] publishing disabled: set GITHUB_TOKEN or run gh auth login",
+            flush=True,
+        )
+        return
+    target = f"{genfield_publish.DEFAULT_REPO}@{genfield_publish.DEFAULT_BRANCH}"
+    print(f"[journal] publishing to {target} every {interval}s", flush=True)
+    while True:
+        try:
+            genfield_publish.report(genfield_publish.publish_once(), None)
+        except Exception as error:              # сеть, права, лимиты — повторим позже
+            genfield_publish.report(0, error)
+        threading.Event().wait(interval)
+
+
+def publish_final(timeout=10.0):
+    """Последняя попытка публикации при выходе, не дольше timeout секунд."""
+    if genfield_publish is None:
+        return
+    done = threading.Event()
+
+    def attempt():
+        try:
+            genfield_publish.report(genfield_publish.publish_once(), None)
+        except Exception as error:
+            genfield_publish.report(0, error)
+        finally:
+            done.set()
+
+    threading.Thread(target=attempt, daemon=True).start()
+    done.wait(timeout)
+
+
 def main():
     if not PAGE.is_file():
         raise SystemExit(f"Missing HTML: {PAGE}")
@@ -93,10 +135,14 @@ def main():
         print(f"Installation: {address}\nJournal: {JOURNAL}\nCtrl+C to stop.", flush=True)
         print(WARNING, flush=True)
         threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+        if genfield_publish is not None and os.environ.get("GENFIELD_PUBLISH", "1") != "0":
+            threading.Thread(target=publish_loop, daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            publish_final()
 
 
 if __name__ == "__main__":
